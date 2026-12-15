@@ -2,7 +2,7 @@
 name: rustmail-ws
 
 services:
-  postgres:
+  rustmail-db:
     image: postgres:17
     restart: unless-stopped
     networks:
@@ -37,13 +37,13 @@ services:
       - internal
       - coolify
     depends_on:
-      postgres:
+      rustmail-db:
         condition: service_healthy
     env_file: .env
     environment:
       RUSTMAIL_HTTP_ADDR: 0.0.0.0:8080
       RUSTMAIL_SMTP_ADDR: 0.0.0.0:2525
-      RUSTMAIL_DATABASE_URL: postgres://rustmail:${POSTGRES_PASSWORD:?Configura POSTGRES_PASSWORD en .env}@postgres:5432/rustmail
+      RUSTMAIL_DATABASE_URL: postgres://rustmail:${POSTGRES_PASSWORD:?Configura POSTGRES_PASSWORD en .env}@rustmail-db:5432/rustmail
       RUSTMAIL_BLOB_DIR: /data/blobs
       RUSTMAIL_WEB_DIR: /app/web/dist
       RUSTMAIL_MASTER_KEY_FILE: /keys/rustmail-master.key
