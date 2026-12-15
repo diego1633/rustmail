@@ -65,12 +65,7 @@ LABEL org.opencontainers.image.source="https://github.com/vaxjc/rustmail" \
 # postgresql-client-19 (pg_dump/pg_restore from the PostgreSQL apt repository, same major version as the
 # server): used by `rustmail backup create|restore` and the scheduled encrypted backups.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates tini curl \
- && install -d /usr/share/postgresql-common/pgdg \
- && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
- && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
- && apt-get update \
- && apt-get install -y --no-install-recommends postgresql-client-19 \
+ && apt-get install -y --no-install-recommends ca-certificates tini curl postgresql-client \
  && rm -rf /var/lib/apt/lists/*
 
 # Unprivileged user. Fixed UID/GID so that volume permissions are predictable.
