@@ -1,5 +1,4 @@
-# RustMail endurecido para ws.farmacia.ceo
-# Arranque automático: ./install-ws-farmacia.sh
+# RustMail endurecido para ws.farmacia.ceo (integrado con coolify-proxy / Traefik)
 name: rustmail-ws
 
 services:
@@ -35,6 +34,7 @@ services:
     restart: unless-stopped
     networks:
       - internal
+      - coolify
     depends_on:
       postgres:
         condition: service_healthy
@@ -48,7 +48,7 @@ services:
       RUSTMAIL_MASTER_KEY_FILE: /keys/rustmail-master.key
       RUSTMAIL_BASE_URL: https://ws.farmacia.ceo
       RUSTMAIL_TRUSTED_HOSTS: ws.farmacia.ceo
-      RUSTMAIL_TRUSTED_PROXIES: 172.28.0.0/16
+      RUSTMAIL_TRUSTED_PROXIES: private
       RUSTMAIL_HSTS_MAX_AGE: "31536000"
       RUSTMAIL_SECURITY_CONTACT: mailto:security@farmacia.ceo
     volumes:
@@ -60,47 +60,30 @@ services:
     stop_grace_period: 30s
     security_opt:
       - no-new-privileges:true
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=coolify"
+      - "traefik.http.routers.rustmail-ws-http.rule=Host(`ws.farmacia.ceo`)"
+      - "traefik.http.routers.rustmail-ws-http.entrypoints=http"
+      - "traefik.http.routers.rustmail-ws-http.middlewares=redirect-to-https"
+      - "traefik.http.routers.rustmail-ws.rule=Host(`ws.farmacia.ceo`)"
+      - "traefik.http.routers.rustmail-ws.entrypoints=https"
+      - "traefik.http.routers.rustmail-ws.tls=true"
+      - "traefik.http.routers.rustmail-ws.tls.certresolver=letsencrypt"
+      - "traefik.http.services.rustmail-ws.loadbalancer.server.port=8080"
     logging:
       driver: json-file
       options:
         max-size: "20m"
         max-file: "5"
 
-  caddy:
-    image: caddy:2.9-alpine
-    restart: unless-stopped
-    networks:
-      - internal
-    depends_on:
-      - rustmail
-    environment:
-      RUSTMAIL_DOMAIN: ws.farmacia.ceo
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    volumes:
-      - ../Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
-    security_opt:
-      - no-new-privileges:true
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
 networks:
   internal:
     driver: bridge
-    ipam:
-      config:
-        - subnet: 172.28.0.0/16
+  coolify:
+    external: true
 
 volumes:
   postgres-data:
   rustmail-data:
   rustmail-keys:
-  caddy-data:
-  caddy-config:
