@@ -329,22 +329,16 @@ impl Notice {
 fn http() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(15))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .expect("HTTP client")
+        crate::privacy::proxy::guarded_client(&crate::privacy::proxy::AllowList::default(), "RustMail-WebPush/1.0")
     })
 }
 
 /// Sends to one subscription. `Ok(false)` = the subscription no longer exists (delete it).
 pub async fn send_one(v: &Vapid, endpoint: &str, p256dh: &str, auth: &str, lang: &str, notice: &Notice) -> anyhow::Result<bool> {
     let url = check_endpoint(endpoint).map_err(anyhow::Error::msg)?;
-    if !resolves_public(&url).await {
-        anyhow::bail!("the push service doesn't resolve to a public address");
-    }
+    crate::privacy::proxy::check_url(&url, &crate::privacy::proxy::AllowList::default())
+        .await
+        .map_err(|_| anyhow::anyhow!("the push service doesn't resolve to a public address"))?;
     let body = encrypt(&B64.decode(p256dh.trim_end_matches('='))?, &B64.decode(auth.trim_end_matches('='))?, &notice.payload(lang))?;
     let res = http()
         .post(url)

@@ -1,0 +1,106 @@
+# RustMail endurecido para ws.farmacia.ceo
+# Arranque automático: ./install-ws-farmacia.sh
+name: rustmail-ws
+
+services:
+  postgres:
+    image: postgres:19
+    restart: unless-stopped
+    networks:
+      - internal
+    environment:
+      POSTGRES_USER: rustmail
+      POSTGRES_DB: rustmail
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configura POSTGRES_PASSWORD en .env}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rustmail -d rustmail"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    stop_grace_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  rustmail:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    networks:
+      - internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      RUSTMAIL_HTTP_ADDR: 0.0.0.0:8080
+      RUSTMAIL_SMTP_ADDR: 0.0.0.0:2525
+      RUSTMAIL_DATABASE_URL: postgres://rustmail:${POSTGRES_PASSWORD:?Configura POSTGRES_PASSWORD en .env}@postgres:5432/rustmail
+      RUSTMAIL_BLOB_DIR: /data/blobs
+      RUSTMAIL_WEB_DIR: /app/web/dist
+      RUSTMAIL_MASTER_KEY_FILE: /keys/rustmail-master.key
+      RUSTMAIL_BASE_URL: https://ws.farmacia.ceo
+      RUSTMAIL_TRUSTED_HOSTS: ws.farmacia.ceo
+      RUSTMAIL_TRUSTED_PROXIES: 172.28.0.0/16
+      RUSTMAIL_HSTS_MAX_AGE: "31536000"
+      RUSTMAIL_SECURITY_CONTACT: mailto:security@farmacia.ceo
+    volumes:
+      - rustmail-data:/data
+      - rustmail-keys:/keys
+    expose:
+      - "8080"
+    stop_signal: SIGINT
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    networks:
+      - internal
+    depends_on:
+      - rustmail
+    environment:
+      RUSTMAIL_DOMAIN: ws.farmacia.ceo
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ../Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  internal:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+
+volumes:
+  postgres-data:
+  rustmail-data:
+  rustmail-keys:
+  caddy-data:
+  caddy-config:

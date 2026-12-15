@@ -279,7 +279,11 @@ pub async fn host_guard(State(hosts): State<Arc<Hosts>>, req: Request, next: Nex
 /// - with neither it isn't a browser (all current ones send `Origin` on POST/PUT/PATCH/
 ///   DELETE): `curl`, the CLI and tests pass, and the `SameSite=Lax` cookie covers the rest.
 pub fn csrf_ok(method: &Method, headers: &HeaderMap, hosts: &Hosts) -> bool {
-    if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
+    let is_ws = headers
+        .get(header::UPGRADE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
+    if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) && !is_ws {
         return true;
     }
     let bearer = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("Bearer "));

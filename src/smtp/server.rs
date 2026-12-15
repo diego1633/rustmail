@@ -443,8 +443,17 @@ impl SmtpServer {
 
         let mut line = Vec::with_capacity(1024);
         let mut too_big = false;
+        let mut drained_bytes: usize = 0;
+        let max_drain = max.saturating_add(64 * 1024);
+        let data_deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
+        let mut prev_ended_crlf = true;
         loop {
-            let read = match tokio::time::timeout(idle, read_line(reader, &mut line, 1024 * 1024)).await {
+            let remaining = data_deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Ok(DataOutcome::Timeout);
+            }
+            let step_timeout = idle.min(remaining);
+            let read = match tokio::time::timeout(step_timeout, read_line(reader, &mut line, 1024 * 1024)).await {
                 Ok(r) => r?,
                 Err(_) => return Ok(DataOutcome::Timeout),
             };
@@ -452,15 +461,26 @@ impl SmtpServer {
                 ReadLine::Eof => return Ok(DataOutcome::Disconnected),
                 ReadLine::TooLong => {
                     too_big = true;
+                    drained_bytes = drained_bytes.saturating_add(1024 * 1024);
+                    if drained_bytes > max_drain {
+                        return Ok(DataOutcome::TooBig);
+                    }
+                    prev_ended_crlf = false;
                     continue;
                 }
                 ReadLine::Line => {}
             }
-            if line == b".\r\n" || line == b".\n" {
+            // RFC 5321 §4.1.1.4: strictly require <CRLF>.<CRLF> (prevent inbound SMTP smuggling via bare LF).
+            if prev_ended_crlf && line == b".\r\n" {
                 break;
             }
+            prev_ended_crlf = line.ends_with(b"\r\n");
             if too_big {
-                continue; // keep reading until the final dot so we can answer 552 cleanly
+                drained_bytes = drained_bytes.saturating_add(line.len());
+                if drained_bytes > max_drain {
+                    return Ok(DataOutcome::TooBig);
+                }
+                continue;
             }
             // Dot-stuffing: ".." at the start of a line is a literal ".".
             let content = if line.starts_with(b"..") { &line[1..] } else { &line[..] };
@@ -472,6 +492,7 @@ impl SmtpServer {
             }
             if body.len() - header_len > max {
                 too_big = true;
+                drained_bytes = body.len() - header_len;
                 body.truncate(header_len);
             }
         }

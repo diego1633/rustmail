@@ -57,6 +57,9 @@ fn subkey_usable(sk: &SignedPublicSubKey, now: i64) -> bool {
     if !sk.algorithm().can_encrypt() {
         return false;
     }
+    if sk.signatures.iter().any(|s| s.typ() == Some(pgp::packet::SignatureType::SubkeyRevocation)) {
+        return false;
+    }
     let created = i64::from(sk.created_at().as_secs());
     let Some(sig) = sk.signatures.iter().max_by_key(|s| s.created().map(|t| t.as_secs()).unwrap_or(0)) else { return false };
     if expiry_from(created, std::slice::from_ref(sig)).is_some_and(|e| e <= now) {

@@ -571,7 +571,17 @@ pub fn http_client() -> reqwest::Client {
     // reqwest comes without a default crypto provider: without this, the first HTTPS call (or the client itself) fails.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
-    reqwest::Client::builder().connect_timeout(Duration::from_secs(15)).timeout(Duration::from_secs(600)).build().expect("HTTP client")
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(600))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("HTTP client")
+}
+
+/// SSRF-hardened HTTP client for user-configured AI endpoints: blocks private/loopback/metadata IPs and redirects.
+pub fn guarded_http_client() -> reqwest::Client {
+    crate::privacy::proxy::guarded_client(&crate::privacy::proxy::AllowList::default(), "RustMail-AI/1.0")
 }
 
 /// Call without *streaming*.

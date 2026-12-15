@@ -516,6 +516,23 @@ pub struct UserPut {
     instructions: Option<String>,
 }
 
+/// Validates that a non-admin user's personal AI provider cannot target internal/private/loopback networks.
+async fn validate_user_provider(p: &Provider) -> ApiResult<()> {
+    if p.kind == ProviderKind::Ollama {
+        return Err(ApiError(StatusCode::FORBIDDEN, "Local Ollama endpoints can only be configured by an administrator".into()));
+    }
+    if !p.base_url.is_empty() {
+        let parsed = reqwest::Url::parse(&p.base_url).map_err(|_| bad("Invalid AI provider URL"))?;
+        if parsed.scheme() != "https" {
+            return Err(bad("Personal AI provider URLs must use https://"));
+        }
+        crate::privacy::proxy::check_url(&parsed, &crate::privacy::proxy::AllowList::default())
+            .await
+            .map_err(|_| ApiError(StatusCode::FORBIDDEN, "The AI provider URL cannot point to a private or internal address".into()))?;
+    }
+    Ok(())
+}
+
 /// `PUT /ai/settings`
 pub async fn user_put(State(st): State<AppState>, CurrentUser(u): CurrentUser, Json(b): Json<UserPut>) -> ApiResult<Json<Value>> {
     let org = ai::load(&st.db).await?;
@@ -531,6 +548,7 @@ pub async fn user_put(State(st): State<AppState>, CurrentUser(u): CurrentUser, J
             }
             let mut p = mine.own.take().unwrap_or_default();
             input.apply(&mut p)?;
+            validate_user_provider(&p).await?;
             mine.own = Some(p);
         }
         None => {}
@@ -575,6 +593,7 @@ pub async fn user_test(
         return Err(ApiError(StatusCode::FORBIDDEN, "Your organization doesn't allow personal keys".into()));
     }
     let p = with_form(ai::load_user(&st.db, &u.id).await?.own.unwrap_or_default(), body.map(|Json(b)| b))?;
+    validate_user_provider(&p).await?;
     Ok(Json(test_provider(&p).await))
 }
 
@@ -590,5 +609,14 @@ pub async fn user_models(
         return Err(ApiError(StatusCode::FORBIDDEN, "Your organization doesn't allow personal keys".into()));
     }
     let saved = ai::load_user(&st.db, &u.id).await?.own.unwrap_or_default();
+    let p = with_form(saved.clone(), body.as_ref().map(|Json(b)| ProviderInput {
+        kind: b.kind,
+        base_url: b.base_url.clone(),
+        api_key: b.api_key.clone(),
+        clear_key: b.clear_key,
+        model: b.model.clone(),
+        fast_model: b.fast_model.clone(),
+    }))?;
+    validate_user_provider(&p).await?;
     models_for(saved, body.map(|Json(b)| b)).await
 }

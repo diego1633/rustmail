@@ -17,10 +17,11 @@ async fn installed(st: &AppState) -> ApiResult<bool> {
 }
 
 pub async fn setup_status(State(st): State<AppState>) -> ApiResult<Json<Value>> {
+    let needed = !installed(&st).await?;
     Ok(Json(json!({
-        "needed": !installed(&st).await?,
+        "needed": needed,
         "hostname": st.cfg.hostname,
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": if needed { env!("CARGO_PKG_VERSION") } else { "-" },
         "license": crate::LICENSE,
         // AGPL §13: where to get the source code of what is running.
         "source_url": crate::source_url(),
@@ -108,6 +109,7 @@ pub async fn change_password(
     crate::vault::store_password_wrap(&st.db, &u.id, b.vault_password_wrap.as_ref()).await?;
     let current = jar.get(SESSION_COOKIE).map(|c| c.value().to_string());
     users::revoke_sessions(&st.db, &u.id, current.as_deref()).await?;
+    let _ = crate::security::revoke_trusted(&st.db, &u.id).await?;
     crate::security::record_event(&st.db, &u.id, None, "password_changed", &client).await?;
     Ok(ok())
 }

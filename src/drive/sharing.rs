@@ -242,8 +242,8 @@ impl Drive {
             None => cur.as_ref().and_then(|l| l.password_hash.clone()),
             Some("") => None,
             Some(p) => {
-                if p.chars().count() < 4 || p.len() > 200 {
-                    return invalid("The link password must be between 4 and 200 characters");
+                if p.chars().count() < 8 || p.len() > 200 {
+                    return invalid("The link password must be between 8 and 200 characters");
                 }
                 Some(crate::users::hash_password(p)?)
             }
@@ -354,10 +354,16 @@ impl Drive {
 
     /// Checks a link's password and returns the proof for the cookie.
     pub async fn public_unlock(&self, token: &str, password: &str) -> DResult<String> {
-        let ph: Option<Option<String>> = sqlx::query_scalar("SELECT password_hash FROM drive_links WHERE token = $1 AND audience <> 'off'")
-            .bind(token)
-            .fetch_optional(&self.db)
-            .await?;
+        if token.len() > 100 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(DriveError::NotFound);
+        }
+        let ph: Option<Option<String>> = sqlx::query_scalar(
+            "SELECT password_hash FROM drive_links WHERE token = $1 AND audience <> 'off' AND (expires_at IS NULL OR expires_at > $2)",
+        )
+        .bind(token)
+        .bind(util::now())
+        .fetch_optional(&self.db)
+        .await?;
         let Some(Some(h)) = ph else { return Err(DriveError::NotFound) };
         if !crate::users::verify_password(password, &h) {
             return Err(DriveError::Forbidden("Wrong password".into()));

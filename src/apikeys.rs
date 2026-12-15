@@ -148,7 +148,7 @@ pub fn check(method: &str, path: &str, scope: Scope) -> Result<(), Denied> {
     // whoever controls them can take over accounts or erase the trail; web session only.
     // Profile photo (`/account/avatar`): NOT web-only; changing or removing your own requires `write` scope
     // (like the name in PATCH /account) and someone else's (`/admin/users/{id}/avatar`), `admin` scope.
-    const WEB_ONLY: [&str; 22] = [
+    const WEB_ONLY: [&str; 24] = [
         "/account/api-keys",
         "/account/password",
         "/account/sessions",
@@ -165,6 +165,8 @@ pub fn check(method: &str, path: &str, scope: Scope) -> Result<(), Denied> {
         "/admin/security",
         "/admin/drive/storage",
         "/admin/encryption",
+        "/admin/cloudflare",
+        "/admin/settings/inbound-secret",
         "/vault/key",
         "/vault/enable",
         "/vault/disable",

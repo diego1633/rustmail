@@ -823,7 +823,20 @@ pub struct Unlock {
 }
 
 /// `POST /drive/public/{token}/unlock` {password}: sets a cookie (only for this link) that proves the password.
-pub async fn public_unlock(State(st): State<AppState>, jar: CookieJar, Path(token): Path<String>, Json(b): Json<Unlock>) -> Response {
+pub async fn public_unlock(
+    State(st): State<AppState>,
+    super::security::Client(client): super::security::Client,
+    jar: CookieJar,
+    Path(token): Path<String>,
+    Json(b): Json<Unlock>,
+) -> Response {
+    let mut keys = vec![format!("drive_link:{token}")];
+    if let Some(ip) = &client.ip {
+        keys.push(format!("ip:{ip}"));
+    }
+    if crate::security::throttled(&st.db, &keys).await.unwrap_or(false) {
+        return ApiError(StatusCode::TOO_MANY_REQUESTS, "Too many attempts. Try again in a few minutes.".into()).into_response();
+    }
     // Brake on password guessing: half a second per attempt on top of the Argon2 cost.
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     match drive(&st).public_unlock(&token, &b.password).await {
@@ -837,7 +850,10 @@ pub async fn public_unlock(State(st): State<AppState>, jar: CookieJar, Path(toke
                 .build();
             (jar.add(c), super::ok()).into_response()
         }
-        Err(e) => public_error(e),
+        Err(e) => {
+            let _ = crate::security::record_failure(&st.db, &keys).await;
+            public_error(e)
+        }
     }
 }
 

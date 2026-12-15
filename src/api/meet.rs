@@ -87,6 +87,7 @@ pub async fn list_rooms(State(st): State<AppState>, CurrentUser(u): CurrentUser)
         .collect();
     let rooms: Vec<Value> = rows
         .iter()
+        .filter(|r| u.is_admin || r.owner_user_id == u.id || mine.contains(&r.code) || r.members_are_hosts)
         .map(|r| {
             let c: HashSet<String> = if mine.contains(&r.code) { HashSet::from([u.id.clone()]) } else { HashSet::new() };
             room_json(&st, r, Some(&u.id), &c)
@@ -368,14 +369,21 @@ async fn chat_page(st: &AppState, code: &str, call_id: Option<&str>, before: Opt
     Ok(rows.into_iter().map(chat_json).collect())
 }
 
-/// `GET /meet/rooms/{code}/chat`: the room's stored chat (accounts of the organization).
+/// `GET /meet/rooms/{code}/chat`: the room's stored chat (authorized non-banned members only).
 pub async fn chat(
     State(st): State<AppState>,
-    CurrentUser(_u): CurrentUser,
+    CurrentUser(u): CurrentUser,
     Path(code): Path<String>,
     Query(q): Query<ChatQuery>,
 ) -> ApiResult<Json<Value>> {
-    room_row(&st, &code).await?.ok_or_else(|| not_found("This meeting doesn't exist"))?;
+    let r = room_row(&st, &code).await?.ok_or_else(|| not_found("This meeting doesn't exist"))?;
+    if is_banned(&st, &code, Some(&u.id), None, None, &u.name).await? {
+        return Err(ApiError(StatusCode::FORBIDDEN, "You aren't allowed in this meeting".into()));
+    }
+    let cohosts = cohosts(&st, &code).await?;
+    if !u.is_admin && r.owner_user_id != u.id && !cohosts.contains(&u.id) && !r.members_are_hosts {
+        return Err(ApiError(StatusCode::FORBIDDEN, "You don't have access to this meeting's chat".into()));
+    }
     Ok(Json(json!({"messages": chat_page(&st, &code, None, q.before).await?})))
 }
 

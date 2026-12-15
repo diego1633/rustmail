@@ -532,20 +532,39 @@ impl SubmissionServer {
         let header_len = body.len();
         let mut line = Vec::with_capacity(1024);
         let mut too_big = false;
+        let mut drained_bytes: usize = 0;
+        let max_drain = self.max_bytes.saturating_add(64 * 1024);
+        let data_deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
+        let mut prev_ended_crlf = true;
         loop {
-            match tokio::time::timeout(self.idle, read_line(r, &mut line, 1024 * 1024)).await {
+            let remaining = data_deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Ok(Err(String::new()));
+            }
+            let step_timeout = self.idle.min(remaining);
+            match tokio::time::timeout(step_timeout, read_line(r, &mut line, 1024 * 1024)).await {
                 Err(_) | Ok(Ok(ReadLine::Eof)) => return Ok(Err(String::new())),
                 Ok(Err(e)) => return Err(e.into()),
                 Ok(Ok(ReadLine::TooLong)) => {
                     too_big = true;
+                    drained_bytes = drained_bytes.saturating_add(1024 * 1024);
+                    if drained_bytes > max_drain {
+                        return Ok(Err("552 5.3.4 Message exceeds the maximum size".into()));
+                    }
+                    prev_ended_crlf = false;
                     continue;
                 }
                 Ok(Ok(ReadLine::Line)) => {}
             }
-            if line == b".\r\n" || line == b".\n" {
+            if prev_ended_crlf && line == b".\r\n" {
                 break;
             }
+            prev_ended_crlf = line.ends_with(b"\r\n");
             if too_big {
+                drained_bytes = drained_bytes.saturating_add(line.len());
+                if drained_bytes > max_drain {
+                    return Ok(Err("552 5.3.4 Message exceeds the maximum size".into()));
+                }
                 continue;
             }
             body.extend_from_slice(if line.starts_with(b"..") { &line[1..] } else { &line[..] });
@@ -555,6 +574,7 @@ impl SubmissionServer {
             }
             if body.len() - header_len > self.max_bytes {
                 too_big = true;
+                drained_bytes = body.len() - header_len;
                 body.truncate(header_len);
             }
         }
