@@ -64,8 +64,8 @@ LABEL org.opencontainers.image.source="https://github.com/vaxjc/rustmail" \
 # tini: PID 1 that forwards signals and reaps orphaned processes. curl: for the HEALTHCHECK.
 # postgresql-client-19 (pg_dump/pg_restore from the PostgreSQL apt repository, same major version as the
 # server): used by `rustmail backup create|restore` and the scheduled encrypted backups.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates tini curl postgresql-client \
+RUN apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=3 update \
+ && apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends ca-certificates tini curl postgresql-client \
  && rm -rf /var/lib/apt/lists/*
 
 # Unprivileged user. Fixed UID/GID so that volume permissions are predictable.

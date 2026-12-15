@@ -31,6 +31,7 @@ services:
     build:
       context: ../..
       dockerfile: Dockerfile
+      network: host
     restart: unless-stopped
     networks:
       - internal
